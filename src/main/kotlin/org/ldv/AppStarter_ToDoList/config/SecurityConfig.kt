@@ -1,5 +1,6 @@
 package org.ldv.AppStarter_ToDoList.config
 
+import org.ldv.AppStarter_ToDoList.service.AuditLogService
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.security.authentication.AuthenticationManager
@@ -11,11 +12,16 @@ import org.springframework.security.core.userdetails.UserDetailsService
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder
 import org.springframework.security.crypto.password.PasswordEncoder
 import org.springframework.security.web.SecurityFilterChain
+import org.springframework.security.web.authentication.AuthenticationSuccessHandler
+import org.springframework.security.web.authentication.logout.LogoutSuccessHandler
 
 
 @Configuration
 @EnableWebSecurity
-class SecurityConfig {
+class SecurityConfig (
+    private val auditLogService: AuditLogService
+) {
+
 
     @Bean
     fun passwordEncoder(): PasswordEncoder = BCryptPasswordEncoder()
@@ -49,12 +55,12 @@ class SecurityConfig {
             .formLogin { form ->
                 form
                     .loginPage("/login")
-                    .defaultSuccessUrl("/tasks", true)  // Redirection standard
+                    .successHandler(customAuthenticationSuccessHandler())
                     .permitAll()
             }
             .logout { logout ->
                 logout
-                    .logoutSuccessUrl("/login?logout")
+                    .logoutSuccessHandler(customLogoutSuccessHandler())
                     .permitAll()
             }
             .csrf { csrf ->
@@ -65,5 +71,31 @@ class SecurityConfig {
             }
 
         return http.build()
+
     }
+
+    private fun customAuthenticationSuccessHandler(): AuthenticationSuccessHandler =
+        AuthenticationSuccessHandler { request, response, authentication ->
+            val username = authentication.name
+            auditLogService.log(
+                username = username,
+                action = "LOGIN",
+                details = "Connexion réussie",
+                request = request
+            )
+            response.sendRedirect("/tasks")
+        }
+
+    private fun customLogoutSuccessHandler(): LogoutSuccessHandler =
+        LogoutSuccessHandler { request, response, authentication ->
+            val username = authentication?.name ?: "anonymous"
+            auditLogService.log(
+                username = username,
+                action = "LOGOUT",
+                details = "Déconnexion",
+                request = request
+            )
+            response.sendRedirect("/login?logout")
+        }
+
 }
